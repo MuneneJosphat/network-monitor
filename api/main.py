@@ -7,6 +7,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from models import SessionLocal, Device
+from wifi_info import get_wifi_details
+from wifi_password import get_saved_password
 
 app = FastAPI(title="Network Monitor API")
 
@@ -62,3 +64,20 @@ def update_nickname(device_id: int, update: NicknameUpdate):
     session.commit()
     session.close()
     return {"success": True, "id": device_id, "nickname": update.nickname}
+
+@app.get("/wifi")
+def get_wifi_info():
+    details = get_wifi_details()
+    ssid = details.get("ssid")
+
+    password = None
+    if ssid:
+        password = get_saved_password(ssid)
+
+    return {
+        "ssid": ssid,
+        "signal": details.get("signal"),
+        "radio_type": details.get("radio_type"),
+        "channel": details.get("channel"),
+        "password": password,
+    }
