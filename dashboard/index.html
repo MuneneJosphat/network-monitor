@@ -34,6 +34,35 @@
     margin-top: 0;
     margin-bottom: 24px;
   }
+  .wifi-panel {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    margin-bottom: 16px;
+    font-size: 0.9rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 20px;
+    align-items: center;
+  }
+  .wifi-panel .wifi-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .wifi-panel .wifi-label {
+    font-size: 0.7rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .wifi-panel .wifi-value {
+    font-weight: 600;
+  }
+  .wifi-panel .wifi-value.password {
+    font-family: monospace;
+  }
   .device-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
@@ -111,105 +140,129 @@
 
 <h1>Network Monitor</h1>
 <p class="subtitle">Devices seen on your network</p>
+<div id="wifi-panel" class="wifi-panel">Loading network info...</div>
 <div id="status">Loading devices...</div>
 <div class="device-grid" id="device-grid"></div>
 
 <script>
-const API_URL = "http://127.0.0.1:8000/devices";
+var API_URL = "http://127.0.0.1:8000/devices";
+var WIFI_URL = "http://127.0.0.1:8000/wifi";
 
-async function saveNickname(deviceId, newNickname) {
-  try {
-    await fetch(`${API_URL}/${deviceId}/nickname`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ nickname: newNickname })
+function loadWifiInfo() {
+  var panel = document.getElementById("wifi-panel");
+  fetch(WIFI_URL)
+    .then(function(response) {
+      if (!response.ok) { throw new Error("API returned " + response.status); }
+      return response.json();
+    })
+    .then(function(wifi) {
+      if (!wifi.ssid) {
+        panel.textContent = "Not currently connected to a wifi network.";
+        return;
+      }
+      panel.innerHTML =
+        '<div class="wifi-item"><span class="wifi-label">Network</span><span class="wifi-value">' + wifi.ssid + '</span></div>' +
+        '<div class="wifi-item"><span class="wifi-label">Signal</span><span class="wifi-value">' + (wifi.signal || "-") + '</span></div>' +
+        '<div class="wifi-item"><span class="wifi-label">Channel</span><span class="wifi-value">' + (wifi.channel || "-") + '</span></div>' +
+        '<div class="wifi-item"><span class="wifi-label">Password</span><span class="wifi-value password">' + (wifi.password || "Not saved on this device") + '</span></div>';
+    })
+    .catch(function(err) {
+      panel.textContent = "Could not load wifi info: " + err.message;
     });
-  } catch (err) {
-    alert("Could not save nickname: " + err.message);
-  }
-  loadDevices();
 }
 
-function startEditing(deviceId, currentName) {
-  const titleEl = document.getElementById(`title-${deviceId}`);
-  titleEl.innerHTML = `
-    <input type="text" class="nickname-input" id="input-${deviceId}" value="${currentName}" />
-  `;
-  const input = document.getElementById(`input-${deviceId}`);
-  input.focus();
-  input.select();
-
-  const finish = () => {
-    const newValue = input.value.trim();
-    if (newValue) saveNickname(deviceId, newValue);
-    else loadDevices();
-  };
-
-  input.addEventListener("blur", finish);
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") finish();
+function saveNickname(deviceId, newNickname) {
+  fetch(API_URL + "/" + deviceId + "/nickname", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ nickname: newNickname })
+  })
+  .catch(function(err) {
+    alert("Could not save nickname: " + err.message);
+  })
+  .then(function() {
+    loadDevices();
   });
 }
 
-async function loadDevices() {
-  const statusEl = document.getElementById("status");
-  const grid = document.getElementById("device-grid");
+function startEditing(deviceId, currentName) {
+  var titleEl = document.getElementById("title-" + deviceId);
+  titleEl.innerHTML = '<input type="text" class="nickname-input" id="input-' + deviceId + '" value="' + currentName + '" />';
+  var input = document.getElementById("input-" + deviceId);
+  input.focus();
+  input.select();
 
-  try {
-    const response = await fetch(API_URL);
-    if (!response.ok) throw new Error("API returned " + response.status);
-    const devices = await response.json();
+  function finish() {
+    var newValue = input.value.trim();
+    if (newValue) { saveNickname(deviceId, newValue); }
+    else { loadDevices(); }
+  }
 
-    grid.innerHTML = "";
+  input.addEventListener("blur", finish);
+  input.addEventListener("keydown", function(e) {
+    if (e.key === "Enter") { finish(); }
+  });
+}
 
-    if (devices.length === 0) {
-      statusEl.textContent = "No devices found yet.";
-      return;
-    }
+function loadDevices() {
+  var statusEl = document.getElementById("status");
+  var grid = document.getElementById("device-grid");
 
-    statusEl.textContent = devices.length + " device(s) found";
+  fetch(API_URL)
+    .then(function(response) {
+      if (!response.ok) { throw new Error("API returned " + response.status); }
+      return response.json();
+    })
+    .then(function(devices) {
+      grid.innerHTML = "";
 
-    devices.forEach(d => {
-      const card = document.createElement("div");
-      card.className = "device-card";
-
-      let reasonsHtml = "";
-      if (d.risk_reasons && d.risk_level !== "Low") {
-        const reasonList = d.risk_reasons.split(";").map(r => r.trim()).filter(Boolean);
-        reasonsHtml = `
-          <div class="reasons">
-            Why this risk level:
-            <ul>${reasonList.map(r => `<li>${r}</li>`).join("")}</ul>
-          </div>
-        `;
+      if (devices.length === 0) {
+        statusEl.textContent = "No devices found yet.";
+        return;
       }
 
-      const displayName = d.nickname || d.hostname || "Unknown device";
+      statusEl.textContent = devices.length + " device(s) found";
 
-      card.innerHTML = `
-        <h2 id="title-${d.id}">
-          <span>${displayName}</span>
-          <button class="edit-icon" onclick="startEditing(${d.id}, '${displayName.replace(/'/g, "\\'")}')">✎ rename</button>
-        </h2>
-        <div class="row"><span>IP</span><span>${d.ip_address || "-"}</span></div>
-        <div class="row"><span>MAC</span><span>${d.mac_address || "-"}</span></div>
-        <div class="row"><span>Vendor</span><span>${d.vendor || "Unknown"}</span></div>
-        <div class="row"><span>Type</span><span>${d.device_type || "Unknown"}</span></div>
-        <div class="row"><span>OS guess</span><span>${d.os_guess || "Unknown"}</span></div>
-        <div class="row"><span>Open ports</span><span>${d.open_ports || "None found"}</span></div>
-        <div class="row"><span>Last seen</span><span>${new Date(d.last_seen).toLocaleString()}</span></div>
-        <div class="row"><span>Risk</span><span class="badge ${d.risk_level}">${d.risk_level}</span></div>
-        ${reasonsHtml}
-      `;
-      grid.appendChild(card);
+      devices.forEach(function(d) {
+        var card = document.createElement("div");
+        card.className = "device-card";
+
+        var reasonsHtml = "";
+        if (d.risk_reasons && d.risk_level !== "Low") {
+          var reasonList = d.risk_reasons.split(";").map(function(r) { return r.trim(); }).filter(Boolean);
+          var listItems = reasonList.map(function(r) { return "<li>" + r + "</li>"; }).join("");
+          reasonsHtml = '<div class="reasons">Why this risk level:<ul>' + listItems + '</ul></div>';
+        }
+
+        var displayName = d.nickname || d.hostname || "Unknown device";
+        var safeName = displayName.replace(/'/g, "\\'");
+
+        card.innerHTML =
+          '<h2 id="title-' + d.id + '">' +
+            '<span>' + displayName + '</span>' +
+            '<button class="edit-icon" onclick="startEditing(' + d.id + ', \'' + safeName + '\')">rename</button>' +
+          '</h2>' +
+          '<div class="row"><span>IP</span><span>' + (d.ip_address || "-") + '</span></div>' +
+          '<div class="row"><span>MAC</span><span>' + (d.mac_address || "-") + '</span></div>' +
+          '<div class="row"><span>Vendor</span><span>' + (d.vendor || "Unknown") + '</span></div>' +
+          '<div class="row"><span>Type</span><span>' + (d.device_type || "Unknown") + '</span></div>' +
+          '<div class="row"><span>OS guess</span><span>' + (d.os_guess || "Unknown") + '</span></div>' +
+          '<div class="row"><span>Open ports</span><span>' + (d.open_ports || "None found") + '</span></div>' +
+          '<div class="row"><span>Last seen</span><span>' + new Date(d.last_seen).toLocaleString() + '</span></div>' +
+          '<div class="row"><span>Risk</span><span class="badge ' + d.risk_level + '">' + d.risk_level + '</span></div>' +
+          reasonsHtml;
+        grid.appendChild(card);
+      });
+    })
+    .catch(function(err) {
+      statusEl.textContent = "Could not load devices: " + err.message;
     });
-  } catch (err) {
-    statusEl.textContent = "Could not load devices: " + err.message;
-  }
 }
 
 loadDevices();
+loadWifiInfo();
 setInterval(loadDevices, 10000);
+setInterval(loadWifiInfo, 10000);
 </script>
 
 </body>
